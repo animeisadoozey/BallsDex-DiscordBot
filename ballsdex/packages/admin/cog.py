@@ -29,7 +29,9 @@ from .flags import RarityFlags, StatusFlags
 from .history import history as history_group
 from .info import info as info_group
 from .logs import logs as logs_group
-from .money import money as money_group
+
+# from .money import money as money_group
+from .money_jojodex import money as money_group
 
 if TYPE_CHECKING:
     from ballsdex.core.bot import BallsDexBot

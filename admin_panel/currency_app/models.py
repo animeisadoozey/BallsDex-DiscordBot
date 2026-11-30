@@ -116,6 +116,22 @@ class MoneyInstance(models.Model):
     player = models.OneToOneField(Player, on_delete=models.CASCADE)
     amount = models.BigIntegerField(default=0)
 
+    async def add_money(self, amount: int) -> int:
+        if amount <= 0:
+            raise ValueError("Amount to add must be positive")
+        self.amount += amount
+        await self.asave(update_fields=("amount",))
+        return self.amount
+
+    async def remove_money(self, amount: int) -> None:
+        if self.amount < amount:
+            raise ValueError("Not enough money")
+        self.amount -= amount
+        await self.asave(update_fields=("amount",))
+
+    def can_afford(self, amount: int) -> bool:
+        return self.amount >= amount
+
     class Meta:
         managed = True
         db_table = "moneyinstance"

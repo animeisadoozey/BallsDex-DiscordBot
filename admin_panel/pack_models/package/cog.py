@@ -16,7 +16,7 @@ from bd_models.models import Ball, BallInstance, Player, Special, specials
 from settings.models import settings
 
 from ..models import PackResource, PackSettings
-from .components import ShopMenuSource
+from .components import PackBuySource, ShopMenuSource
 from .transformers import ItemTransform
 
 if TYPE_CHECKING:
@@ -186,7 +186,7 @@ class Pack(commands.GroupCog):
         await pages.start()
 
     @app_commands.command()
-    async def buy(self, interaction: discord.Interaction["BallsDexBot"], pack: ItemTransform):
+    async def buy(self, interaction: discord.Interaction["BallsDexBot"], pack: ItemTransform, amount: int = 1):
         """
         Buy a pack.
 
@@ -194,6 +194,8 @@ class Pack(commands.GroupCog):
         ----------
         pack: Item
             The item to buy.
+        amount: int
+            The number of packs to purchase.
         """
         await interaction.response.defer(thinking=True, ephemeral=True)
         currency_settings = await CurrencySettings.aload()
@@ -203,7 +205,8 @@ class Pack(commands.GroupCog):
         money_instance, _ = await MoneyInstance.objects.aget_or_create(player=player)
 
         if pack.prize:
-            if money_instance.amount < pack.prize:
+            prize = pack.prize * amount
+            if money_instance.amount < prize:
                 emoji = self.bot.get_emoji(pack.emoji_id) if pack.emoji_id else ""
                 await interaction.followup.send(
                     f"You don't enough {currency_emoji} {currency_settings.name} to buy "
@@ -211,47 +214,39 @@ class Pack(commands.GroupCog):
                     f"Your actual balance: "
                     f"**{currency_emoji} {money_instance.amount:,} "
                     f"{currency_settings.display_name(money_instance.amount)}**"
+                    f"Price: **{prize:,}**"
                 )
                 return
 
-            money_instance.amount -= pack.prize
+            money_instance.amount -= prize
             await money_instance.asave(update_fields=("amount",))
 
         balls = [x async for x in pack.balls.all()]
-        if balls:
-            ball = random.choice([x.cached_ball for x in balls])
-        else:
-            balls = [
-                x
-                async for x in Ball.objects.filter(
-                    enabled=True, tradeable=True, rarity__range=(pack.minimum_rarity, pack.maximum_rarity)
-                )
-            ]
-            ball = await self._get_random_countryball(balls)
-        special = pack.special or self.get_random_special()
-        rarity = ball.rarity
-        instance = await BallInstance.objects.acreate(
-            player=player,
-            ball=ball,
-            special=special,
-            health_bonus=random.randint(-settings.max_health_bonus, settings.max_health_bonus),
-            attack_bonus=random.randint(-settings.max_attack_bonus, settings.max_attack_bonus),
-        )
-        embed = discord.Embed(title=f"🎁 You got {ball.country}!", color=discord.Color.gold())
-        desc = f"📖 **Rarity:** {rarity}\n❤️ **Health:** {ball.health}\n⚔️ **Attack:** {ball.attack}\n"
-        if special:
-            desc += f"⚡ **Special:** {special.name}\n"
-        embed.description = desc
-        embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-        try:
-            with ThreadPoolExecutor() as pool:
-                buffer = await interaction.client.loop.run_in_executor(pool, instance.draw_card)
-            file = discord.File(buffer, "card.webp")
-            embed.set_image(url="attachment://card.webp")
-            await interaction.followup.send(embed=embed, file=file)
-        except OSError:
-            await interaction.followup.send(embed=embed)
-            return
+        instances = []
+        for _ in range(amount):
+            if balls:
+                ball = random.choice([x.cached_ball for x in balls])
+            else:
+                balls = [
+                    x
+                    async for x in Ball.objects.filter(
+                        enabled=True, tradeable=True, rarity__range=(pack.minimum_rarity, pack.maximum_rarity)
+                    )
+                ]
+                ball = await self._get_random_countryball(balls)
+            special = pack.special or self.get_random_special()
+            instance = await BallInstance.objects.acreate(
+                player=player,
+                ball=ball,
+                special=special,
+                health_bonus=random.randint(-settings.max_health_bonus, settings.max_health_bonus),
+                attack_bonus=random.randint(-settings.max_attack_bonus, settings.max_attack_bonus),
+            )
+            instances.append(instance)
+
+        source = PackBuySource(instances, self.bot)
+        pages = Pages(source, interaction=interaction, compact=True)
+        await pages.start()
 
     @app_commands.command()
     @app_commands.checks.cooldown(1, 86400, key=lambda i: i.user.id)

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 import discord
@@ -8,6 +9,7 @@ from settings.models import settings
 
 if TYPE_CHECKING:
     from ballsdex.core.bot import BallsDexBot
+    from bd_models.models import BallInstance
 
 
 class ShopMenuSource(ListPageSource):
@@ -48,3 +50,25 @@ class ShopMenuSource(ListPageSource):
 
         embed.description = description
         return embed
+
+
+class PackBuySource(ListPageSource):
+    def __init__(self, entries: list[BallInstance], bot: "BallsDexBot"):
+        super().__init__(entries, per_page=1)
+        self.bot = bot
+
+    async def format_page(self, menu: Pages, page: BallInstance) -> dict:
+        embed = discord.Embed(title=f"🎁 You got {page.countryball.country}!", color=discord.Color.gold())
+        desc = f"📖 **Rarity:** {page.countryball.rarity}\n❤️ **Health:** {page.health}\n⚔️ **Attack:** {page.attack}\n"
+        if page.specialcard:
+            desc += f"⚡ **Special:** {page.specialcard.name}\n"
+        embed.description = desc
+        try:
+            with ThreadPoolExecutor() as pool:
+                buffer = await self.bot.loop.run_in_executor(pool, page.draw_card)
+            file = discord.File(buffer, "card.webp")
+            embed.set_image(url="attachment://card.webp")
+        except OSError:
+            file = discord.utils.MISSING
+            embed.set_image(url=None)
+        return {"embed": embed, "attachments": [file]}

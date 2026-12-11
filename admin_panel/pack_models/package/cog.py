@@ -221,11 +221,11 @@ class Pack(commands.GroupCog):
             money_instance.amount -= prize
             await money_instance.asave(update_fields=("amount",))
 
-        balls = [x async for x in pack.balls.all()]
+        balls = [x.cached_ball async for x in pack.balls.all()]
         instances = []
         for _ in range(amount):
             if balls:
-                ball = random.choice([x.cached_ball for x in balls])
+                ball = random.choice(balls)
             else:
                 balls = [
                     x

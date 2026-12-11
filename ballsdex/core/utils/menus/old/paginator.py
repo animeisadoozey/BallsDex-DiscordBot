@@ -189,6 +189,10 @@ class Pages(discord.ui.View):
         if content:
             kwargs.setdefault("content", content)
 
+        attachments = kwargs.pop("attachments", None)
+        if attachments:
+            kwargs["files"] = attachments
+
         self._update_labels(0)
         await self.send(**kwargs, view=self, ephemeral=ephemeral)
 

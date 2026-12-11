@@ -213,7 +213,7 @@ class Pack(commands.GroupCog):
                     f"**{emoji} {pack.name}**\n"
                     f"Your actual balance: "
                     f"**{currency_emoji} {money_instance.amount:,} "
-                    f"{currency_settings.display_name(money_instance.amount)}**"
+                    f"{currency_settings.display_name(money_instance.amount)}**\n"
                     f"Price: **{prize:,}**"
                 )
                 return

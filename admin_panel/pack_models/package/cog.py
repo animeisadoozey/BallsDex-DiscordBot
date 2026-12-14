@@ -212,8 +212,7 @@ class Pack(commands.GroupCog):
                     f"You don't enough {currency_emoji} {currency_settings.name} to buy "
                     f"**{emoji} {pack.name}**\n"
                     f"Your actual balance: "
-                    f"**{currency_emoji} {money_instance.amount:,} "
-                    f"{currency_settings.display_name(money_instance.amount)}**\n"
+                    f"{currency_settings.display_name(money_instance.amount, self.bot)}\n"
                     f"Price: **{prize:,}**"
                 )
                 return
@@ -245,8 +244,8 @@ class Pack(commands.GroupCog):
             instances.append(instance)
 
         source = PackBuySource(instances, self.bot)
-        pages = Pages(source, interaction=interaction, compact=True)
-        await pages.start()
+        pages = Pages(source, interaction=interaction)
+        await pages.start(content=f"You've opened **{amount}** packs!")
 
     @app_commands.command()
     @app_commands.checks.cooldown(1, 86400, key=lambda i: i.user.id)
@@ -256,7 +255,6 @@ class Pack(commands.GroupCog):
         """
         await interaction.response.defer(thinking=True, ephemeral=True)
         currency_settings = await CurrencySettings.aload()
-        currency_emoji = self.bot.get_emoji(currency_settings.emoji_id) if currency_settings.emoji_id else ""
         player, _ = await Player.objects.aget_or_create(discord_id=interaction.user.id)
         instance, _ = await MoneyInstance.objects.aget_or_create(player=player)
 
@@ -265,7 +263,7 @@ class Pack(commands.GroupCog):
 
         await interaction.followup.send(
             "You've claimed  "
-            f"**{currency_emoji} 1,500 {currency_settings.display_name(1500)}**! "
+            f"{currency_settings.display_name(1500, self.bot)}**! "
             f"Now you have **{instance.amount:,}**. Come back tomorrow!"
         )
 
@@ -276,13 +274,10 @@ class Pack(commands.GroupCog):
         """
         await interaction.response.defer(thinking=True, ephemeral=True)
         currency_settings = await CurrencySettings.aload()
-        currency_emoji = self.bot.get_emoji(currency_settings.emoji_id) if currency_settings.emoji_id else ""
         player, _ = await Player.objects.aget_or_create(discord_id=interaction.user.id)
         instance, _ = await MoneyInstance.objects.aget_or_create(player=player)
 
-        await interaction.followup.send(
-            f"You have **{currency_emoji} {instance.amount:,} {currency_settings.display_name(instance.amount)}**"
-        )
+        await interaction.followup.send(f"You have {currency_settings.display_name(instance.amount, self.bot)}")
         return
 
     async def _get_random_countryball(self, countryballs: list[Ball]) -> Ball:

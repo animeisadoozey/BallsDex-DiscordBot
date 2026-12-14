@@ -1,10 +1,13 @@
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ValidationError
 from django.db import models
 
 from bd_models.models import Ball, Player, Special, balls, specials
+
+if TYPE_CHECKING:
+    from ballsdex.core.bot import BallsDexBot
 
 
 class CurrencySettings(models.Model):
@@ -23,8 +26,14 @@ class CurrencySettings(models.Model):
     async def aload(cls):
         return await sync_to_async(cls.load)()
 
-    def display_name(self, amount: int) -> str:
-        return self.name if amount == 1 else self.plural_name
+    def display_name(self, amount: int, bot: "BallsDexBot | None" = None) -> str:
+        emoji = bot.get_emoji(self.emoji_id or 0) if bot else None
+        name = self.name if amount == 1 else self.plural_name
+        if emoji:
+            text = f"{emoji} {amount} {name}"
+        else:
+            text = f"{amount} {name}"
+        return text
 
     class Meta:
         managed = True

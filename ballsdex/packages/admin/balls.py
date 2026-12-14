@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 
 import discord
 from asgiref.sync import sync_to_async
+from currency_app.models import CurrencySettings, MoneyInstance
 from discord.ext import commands
 from discord.utils import format_dt
 from django.core.files.base import ContentFile
@@ -378,6 +379,7 @@ async def balls_transferinv(
         await ctx.send(f"{source}'s inventory is empty.", ephemeral=True)
         return
 
+    currency_settings = await CurrencySettings.aload()
     view = ConfirmChoiceView(ctx, accept_message="Confirmed, transferring...", cancel_message="Request cancelled.")
     if currency:
         text = (
@@ -395,12 +397,14 @@ async def balls_transferinv(
         return
 
     dest_player, _ = await Player.objects.aget_or_create(discord_id=dest.id)
+    source_money, _ = await MoneyInstance.objects.aget_or_create(player=source_player)
+    dest_money, _ = await MoneyInstance.objects.aget_or_create(player=dest_player)
     transferred_money = source_player.money
 
     @transaction.atomic
     def perform_transfer():
         trade = Trade.objects.create(
-            player1=source_player, player2=dest_player, player1_money=source_player.money if currency else 0
+            player1=source_player, player2=dest_player, player1_money=source_money.amount if currency else 0
         )
         trade_objects: list[TradeObject] = []
         for ball in qs:
@@ -408,17 +412,17 @@ async def balls_transferinv(
         TradeObject.objects.bulk_create(trade_objects)
         updated = qs.update(player=dest_player, trade_player=source_player)
         if currency:
-            dest_player.money += source_player.money
-            source_player.money = 0
-            dest_player.save(update_fields=("money",))
-            source_player.save(update_fields=("money",))
+            dest_money.amount += source_money.amount
+            source_money.amount = 0
+            dest_money.save(update_fields=("amount",))
+            source_money.save(update_fields=("amount",))
         return updated
 
     updated = await sync_to_async(perform_transfer)()
 
     if currency:
         text = (
-            f"{updated} {settings.plural_collectible_name} and {format_currency(transferred_money)} "
+            f"{updated} {settings.plural_collectible_name} and {currency_settings.display_name(transferred_money, ctx.bot)} "
             f"transferred from {source} to {dest}."
         )
     else:
@@ -426,7 +430,7 @@ async def balls_transferinv(
     await ctx.send(text, ephemeral=True)
     log.info(
         f"{ctx.author} transferred inventory of {source} ({source.id}, {updated} {settings.plural_collectible_name}, "
-        f"{format_currency(transferred_money if currency else 0)}) to {dest} ({dest.id}).",
+        f"{currency_settings.display_name(transferred_money if currency else 0, ctx.bot)}) to {dest} ({dest.id}).",
         extra={"webhook": True},
     )
 

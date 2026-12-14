@@ -22,17 +22,16 @@ class ShopMenuSource(ListPageSource):
         embed = discord.Embed(title=page.name, color=discord.Color.blurple())
         embed.set_footer(text=f"Item {menu.current_page + 1}/{menu.source.get_max_pages()}")
         emoji = str(self.bot.get_emoji(page.emoji_id)) if page.emoji_id else ""
-        currency_emoji = self.bot.get_emoji(self.currency_settings.emoji_id) if self.currency_settings.emoji_id else ""
 
         if page.description:
             description = (
                 f"{page.description}\n\n"
-                f"Price: **{currency_emoji} {page.prize:,} {self.currency_settings.display_name(page.prize or 0)}**\n"
+                f"Price: **{self.currency_settings.display_name(page.prize or 0, self.bot)}**\n"
                 f"Special: **{page.special.name if page.special else 'Any'}**\n"
             )
         else:
             description = (
-                f"Price: **{currency_emoji} {page.prize:,} {self.currency_settings.display_name(page.prize or 0)}**\n"
+                f"Price: {self.currency_settings.display_name(page.prize or 0)}\n"
                 f"Special: **{page.special.name if page.special else 'Any'}**\n"
             )
 

@@ -31,7 +31,7 @@ class ShopMenuSource(ListPageSource):
             )
         else:
             description = (
-                f"Price: {self.currency_settings.display_name(page.prize or 0)}\n"
+                f"Price: **{self.currency_settings.display_name(page.prize or 0, self.bot)}**\n"
                 f"Special: **{page.special.name if page.special else 'Any'}**\n"
             )
 

@@ -30,9 +30,9 @@ class CurrencySettings(models.Model):
         emoji = bot.get_emoji(self.emoji_id or 0) if bot else None
         name = self.name if amount == 1 else self.plural_name
         if emoji:
-            text = f"{emoji} {amount} {name}"
+            text = f"{emoji} {amount:,} {name}"
         else:
-            text = f"{amount} {name}"
+            text = f"{amount:,} {name}"
         return text
 
     class Meta:

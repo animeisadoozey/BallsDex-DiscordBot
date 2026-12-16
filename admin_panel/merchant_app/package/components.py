@@ -41,7 +41,7 @@ class BuyItemView(Pages):
         for item in items:
             options.append(
                 discord.SelectOption(
-                    label=item.name, description=f"Prize: {item.prize if item.prize else 'Free'}", value=str(item.pk)
+                    label=item.name, description=f"Price: {item.prize if item.prize else 'Free'}", value=str(item.pk)
                 )
             )
         self.buy_item_select.options = options

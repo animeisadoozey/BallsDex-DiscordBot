@@ -209,7 +209,7 @@ class Pack(commands.GroupCog):
             if money_instance.amount < prize:
                 emoji = self.bot.get_emoji(pack.emoji_id) if pack.emoji_id else ""
                 await interaction.followup.send(
-                    f"You don't enough {currency_emoji} {currency_settings.name} to buy "
+                    f"You don't enough {currency_emoji} {currency_settings.plural_name} to buy "
                     f"**{emoji} {pack.name}**\n"
                     f"Your actual balance: "
                     f"{currency_settings.display_name(money_instance.amount, self.bot)}\n"
@@ -245,7 +245,7 @@ class Pack(commands.GroupCog):
 
         source = PackBuySource(instances, self.bot)
         pages = Pages(source, interaction=interaction)
-        await pages.start(content=f"You've opened **{amount}** packs!")
+        await pages.start(content=f"You've opened **{amount}** {'pack' if amount == 1 else 'packs'}!")
 
     @app_commands.command()
     @app_commands.checks.cooldown(1, 86400, key=lambda i: i.user.id)
@@ -263,7 +263,7 @@ class Pack(commands.GroupCog):
 
         await interaction.followup.send(
             "You've claimed  "
-            f"{currency_settings.display_name(1500, self.bot)}**! "
+            f"**{currency_settings.display_name(1500, self.bot)}**! "
             f"Now you have **{instance.amount:,}**. Come back tomorrow!"
         )
 

@@ -33,6 +33,7 @@ class Merchant(commands.GroupCog):
         self.bot = bot
         self._currency_settings: CurrencySettings | None = None
         self._merchant_settings: MerchantSettings | None = None
+        self.convert_token_blocked: set[int] = set()
 
     rotation = app_commands.Group(name="rotation", description="Merchant rotation commands.")
     global_group = app_commands.Group(name="global", description="Merchant global commands.")
@@ -232,6 +233,12 @@ class Merchant(commands.GroupCog):
         amount: int
             Number of tokens to convert.
         """
+        if interaction.user.id in self.convert_token_blocked:
+            await interaction.response.send_message(
+                "You're already converting tokens. Please finish your current conversion first.",
+                ephemeral=True
+            )
+            return
         if amount <= 0:
             await interaction.response.send_message("Please select a valid amount.", ephemeral=True)
             return
@@ -249,6 +256,7 @@ class Merchant(commands.GroupCog):
         query = query.order_by("-catch_date")[:amount]
 
         currency_settings = await self.get_curreny_settings()
+        self.convert_token_blocked.add(interaction.user.id)
         grammar = "token" if amount == 1 else "tokens"
         view = ConfirmChoiceView(
             interaction,
@@ -263,6 +271,7 @@ class Merchant(commands.GroupCog):
         )
         await view.wait()
         if not view.value:
+            self.convert_token_blocked.discard(interaction.user.id)
             return
 
         ids = [x async for x in query.values_list("id", flat=True)]
@@ -282,6 +291,7 @@ class Merchant(commands.GroupCog):
             f"Actual balance: **{await self.format_price(money_instance.amount)}**",
             ephemeral=True,
         )
+        self.convert_token_blocked.discard(interaction.user.id)
 
     @buy.autocomplete("item_id")
     async def item_autocomplete(
@@ -316,7 +326,7 @@ class Merchant(commands.GroupCog):
 
     async def format_price(self, amount: int | None, include_emoji: bool = True):
         currency_settings = await self.get_curreny_settings()
-        text = f"{amount:,} {currency_settings.display_name(amount)}" if amount else "Free"
+        text = currency_settings.display_name(amount) if amount else "Free"
         if include_emoji:
             emoji = self.bot.get_emoji(currency_settings.emoji_id or 0)
             if emoji:

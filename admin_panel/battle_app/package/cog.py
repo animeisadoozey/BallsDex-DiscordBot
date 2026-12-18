@@ -295,7 +295,7 @@ class Battle(commands.GroupCog):
             query = sort_balls(sort, query)
         if filter:
             query = filter_balls(filter, query, interaction.guild_id)
-        balls = cast(list[int], await query.values_list("id", flat=True))
+        balls = cast(list[int], [x async for x in query.values_list("id", flat=True)])
         if not balls:
             await interaction.followup.send(f"No {settings.plural_collectible_name} found.", ephemeral=True)
             return

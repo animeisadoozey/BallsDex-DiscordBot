@@ -5,8 +5,9 @@ import re
 import warnings
 from typing import TYPE_CHECKING, cast
 
+import regex
 from django.conf import settings as django_settings
-from django.core.validators import RegexValidator
+from django.core.validators import MaxValueValidator, RegexValidator
 from django.db import models
 from django.db.models import F, Q
 from django.db.models.signals import post_init
@@ -19,7 +20,18 @@ if TYPE_CHECKING:
     from bd_models.models import Ball
 
 COLON_IDS_RE = re.compile(r"^(\d{17,21}(;\d{17,21})*)?$")
-SLASH_COMMAND_RE = re.compile(r"^[-_'\S]{1,32}$")
+SLASH_COMMAND_RE = regex.compile(
+    r"^[-_\u02BC\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$", regex.UNICODE
+)  # standard re doesnt support unicode charsets
+
+
+def validate_slash_command(value: str):
+    if not SLASH_COMMAND_RE.fullmatch(value):
+        raise ValidationError("Invalid slash command name", code="invalid")
+    if not value.lower() == value:
+        raise ValidationError("Slash command must be lowercase", code="invalid")
+
+
 DISCORD_INVITE_RE = re.compile(r"^https?://(discord.gg|discord(app)?.com/invite)/[a-zA-Z0-9]+$")
 DISCORD_WEBHOOK_RE = re.compile(r"^https://discord.com/api/webhooks/[0-9]{17,22}/[a-zA-Z0-9-_]{68}$")
 SENTRY_ENV_RE = re.compile(r"^(?!None$)[^\s/]{,64}$")
@@ -31,21 +43,15 @@ class Settings(models.Model):
     bot_token = models.CharField(help_text="Discord bot token", max_length=80, default="")
     prefix = models.CharField(help_text="Prefix for all text commands", max_length=10, default="b.")
     collectible_name = models.TextField(
-        help_text="The singular name of your collectible",
-        default="countryball",
-        validators=(RegexValidator(SLASH_COMMAND_RE, message="Invalid slash command name."),),
+        help_text="The singular name of your collectible", default="countryball", validators=(validate_slash_command,)
     )
     plural_collectible_name = models.TextField(
-        help_text="The plural name of your collectible",
-        default="countryballs",
-        validators=(RegexValidator(SLASH_COMMAND_RE, message="Invalid slash command name."),),
+        help_text="The plural name of your collectible", default="countryballs", validators=(validate_slash_command,)
     )
 
     bot_name = models.TextField(help_text="The name of your bot", default="BallsDex")
     balls_slash_name = models.TextField(
-        help_text='Overrides "/balls" slash command',
-        default="balls",
-        validators=(RegexValidator(SLASH_COMMAND_RE, message="Invalid slash command name."),),
+        help_text='Overrides "/balls" slash command', default="balls", validators=(validate_slash_command,)
     )
     site_base_url = models.URLField(
         default="http://localhost:8000", help_text="Base URL of this website, accessible with admin commands."
@@ -59,6 +65,7 @@ class Settings(models.Model):
         default=None,
         help_text="Name of your currency. Warning: currency is disabled until you set this value. "
         "The core bot does not yet come with user-facing commands to manage currency.",
+        validators=(validate_slash_command,),
     )
     currency_plural_name = models.CharField(
         max_length=32, null=True, blank=True, default=None, help_text="Plural name of your currency."
@@ -118,6 +125,26 @@ class Settings(models.Model):
         help_text="Whether to show the rarity on the card (replaces economy icon)", default=False
     )
     catch_button_label = models.CharField(max_length=80, help_text="Label of the catch button", default="Catch me")
+
+    class TipPosition(models.IntegerChoices):
+        ABOVE_BUTTON = 1, "Above the catch button"
+        BELOW_BUTTON = 2, "Below the catch button"
+
+    tip_chance = models.PositiveIntegerField(
+        help_text="Percentage of spawns displaying a random tip below the message. A value of 10 means 10% of "
+        "spawns. Set to 0 to disable tips entirely. Server admins can also opt out individually.",
+        default=0,
+        validators=(MaxValueValidator(100),),
+    )
+    tip_position = models.PositiveSmallIntegerField(
+        help_text="Where the tip is placed within the spawn message.",
+        choices=TipPosition,
+        default=TipPosition.ABOVE_BUTTON,
+    )
+    tip_container = models.BooleanField(
+        help_text="Whether to wrap the tip in a container, giving it a visible box instead of plain text.",
+        default=False,
+    )
 
     # spawn algorithm details
     spawn_chance_min = models.PositiveIntegerField(
@@ -214,6 +241,7 @@ class Settings(models.Model):
     )
 
     prompts: models.QuerySet[PromptMessage]
+    tips: models.QuerySet[Tip]
 
     @cached_property
     def catch_messages(self) -> dict[str, float]:
@@ -265,8 +293,38 @@ class Settings(models.Model):
                 collectibles=self.plural_collectible_name,
                 **{k: str(v) for k, v in kwargs.items()},
             )
-        except (ValueError, IndexError, KeyError):
+        except ValueError, IndexError, KeyError:
             return message
+
+    @cached_property
+    def tip_messages(self) -> dict[str, float]:
+        return {x.message: x.rarity for x in self.tips.all() if x.enabled}
+
+    def get_random_tip(self) -> str | None:
+        """
+        Pick a random tip, weighted by rarity. Returns `None` if no tip is enabled.
+        """
+        tips = self.tip_messages
+        if not tips:
+            return None
+        return random.choices(population=list(tips.keys()), weights=list(tips.values()), k=1)[0]
+
+    def get_formatted_tip(self) -> str | None:
+        """
+        Pick a random tip and substitute its placeholders. Returns `None` if no tip is enabled.
+
+        Slash command references (`</command name>`) are *not* resolved here, since this requires
+        the bot to be running. Use `ballsdex.core.utils.formatting.format_command_mentions` for this.
+        """
+        tip = self.get_random_tip()
+        if tip is None:
+            return None
+        try:
+            return tip.format(
+                collectible=self.collectible_name, collectibles=self.plural_collectible_name, bot=self.bot_name
+            )
+        except ValueError, IndexError, KeyError:
+            return tip
 
     @property
     @warnings.deprecated("This setting returns nothing, Webhook notifications must be used instead")
@@ -319,6 +377,19 @@ class PromptMessage(models.Model):
         return self.message
 
 
+class Tip(models.Model):
+    settings = models.ForeignKey(Settings, on_delete=models.CASCADE, related_name="tips")
+    message = models.TextField(help_text="The tip to display below spawn messages")
+    enabled = models.BooleanField(default=True, help_text="Disabled tips are never picked.")
+    rarity = models.FloatField(default=1.0, help_text="Weight of tip.")
+
+    class Meta:
+        constraints = (models.UniqueConstraint(fields=("message",), name="tip_message_unique"),)
+
+    def __str__(self) -> str:
+        return self.message
+
+
 @receiver(post_init, sender=Settings)
 def load_details(sender: type[Settings], instance: Settings, **kwargs):
     from bd_models.apps import BdModelsConfig
@@ -356,7 +427,7 @@ else:
 
 
 def load_settings():
-    instance = Settings.objects.prefetch_related("prompts").first()
+    instance = Settings.objects.prefetch_related("prompts", "tips").first()
     if not instance:
         raise RuntimeError("No Settings instance found!")
     singleton = cast(SettingsProxy, settings)
